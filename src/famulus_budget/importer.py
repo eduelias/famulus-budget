@@ -97,6 +97,22 @@ def parse_pdf(pdf):
                      'desc': ' '.join(x.strip() for x in t['lines'])})
     return recs
 
+def _apply_splits(rows):
+    """splits.json: [[date, amount, merchant_substring, [[amount, category, note], ...]], ...]"""
+    try:
+        splits = json.load(open(os.path.join(HERE, 'splits.json')))
+    except FileNotFoundError:
+        return rows
+    out = []
+    for r in rows:
+        parts = next((p for d, a, sub, p in splits if r[2] == 'Bank' and r[0] == d
+                      and abs(r[5] - a) < 0.005 and sub.lower() in r[3].lower()), None)
+        if parts and abs(sum(p[0] for p in parts) - r[5]) < 0.005:
+            out += [[r[0], r[1], r[2], (r[3][:20].strip() + ' - ' + n), c, a] for a, c, n in parts]
+        else:
+            out.append(r)
+    return out
+
 def import_pdf(pdf):
     m = re.search(r'_(\d{8})-(\d{8})\.pdf$', os.path.basename(pdf))
     if not m:
@@ -136,6 +152,7 @@ def import_pdf(pdf):
                     if len(ov) > 4 and ov[4]: r[1] = ov[4]
     except FileNotFoundError:
         pass
+    rows = _apply_splits(rows)
     rows.sort(key=lambda x: x[0])
     json.dump(rows, open(ROWS, 'w'))
     return f"imported {added} rows for {start}..{end}"
@@ -180,6 +197,7 @@ def _ingest(recs, start, end):
                     if len(ov) > 4 and ov[4]: r[1] = ov[4]
     except FileNotFoundError:
         pass
+    rows = _apply_splits(rows)
     rows.sort(key=lambda x: x[0])
     json.dump(rows, open(ROWS, 'w'), ensure_ascii=False)
     return f"imported {added} rows for {start}..{end}"
